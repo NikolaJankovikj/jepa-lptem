@@ -30,6 +30,10 @@ Usage (local smoke, MPS ~2 min; remote runs the same command on the full set):
 Remote, one shard per GPU into the same --out (re-run the same command to resume):
     CUDA_VISIBLE_DEVICES=0 uv run python scripts/extract_features.py ... --shard 0/2
     CUDA_VISIBLE_DEVICES=1 uv run python scripts/extract_features.py ... --shard 1/2
+
+``--causal N`` (Step 16) gives every latent frame its own N-frame, past-only
+window instead: one file per clip, ``__w{N-2:03d}``, holding latent frames
+N/2-1 ... T/2-1, so the downstream scripts read it as an ordinary window.
 """
 
 from __future__ import annotations
@@ -131,7 +135,7 @@ def save_atomic(path: Path, **arrays) -> None:
     os.replace(partial, path)
 
 
-def make_encoder(device: str, per_frame: bool = False):
+def make_encoder(device: str, per_frame: bool = False, causal: int = 0):
     """The frozen encoder as a function: ``(T, crop, crop)`` uint8 frames -> fp16
     features ``(T / TUBELET, 256, D)``.
 
@@ -139,7 +143,14 @@ def make_encoder(device: str, per_frame: bool = False):
     frame sees any other -- in particular none sees the future. A whole-window pass
     lets every latent attend to all 64 frames, which leaks the future into a
     forecaster's context (``scripts/leak_check.py``). V-JEPA 2-AC encodes frames
-    independently for the same reason."""
+    independently for the same reason.
+
+    ``causal`` = N > 0 instead runs one pass per latent frame over the N frames
+    ending at it and keeps only the last tubelet's tokens: a long view of the
+    past and nothing after. Output ``((T - N) / TUBELET + 1, 256, D)``; the first
+    latent covers input frames N-2, N-1."""
+    if causal and (causal < TUBELET or causal % TUBELET):
+        raise ValueError(f"--causal must be a positive multiple of {TUBELET}")
     import torch
     from transformers import VJEPA2Model
 
@@ -149,6 +160,17 @@ def make_encoder(device: str, per_frame: bool = False):
     def encode(win: np.ndarray) -> np.ndarray:
         rgb = np.repeat(win[..., None], 3, axis=-1)
         video = processor(list(rgb), return_tensors="pt")["pixel_values_videos"]
+        if causal:  # tokens are time-major, so the last 256 are the last tubelet
+            # ponytail: batch 1, one window per pass; batch the windows if B1 is too slow
+            with torch.no_grad():
+                h = [
+                    model(pixel_values_videos=video[:, end - causal : end].to(device))
+                    .last_hidden_state[0, -256:]
+                    .half()
+                    .cpu()
+                    for end in range(causal, len(win) + 1, TUBELET)
+                ]
+            return torch.stack(h).numpy()
         if per_frame:  # (1, T, C, H, W) -> (T / TUBELET, TUBELET, C, H, W)
             video = video.reshape(-1, TUBELET, *video.shape[2:])
         with torch.no_grad():
@@ -168,11 +190,18 @@ def extract_clip(path: Path, args, encode) -> int:
     stem = path.stem
     z = np.load(path)
     t_total = z["radii"].shape[1]  # never decompress the frames of a done clip
-    starts = window_starts(t_total, args.window, args.stride)
+    if args.causal:
+        # One window per clip: its first latent is the first with a full past.
+        start = args.causal - TUBELET
+        starts = [start] if t_total >= args.causal else []
+        window = t_total - start
+    else:
+        starts = window_starts(t_total, args.window, args.stride)
+        window = args.window
     todo = [s for s in starts if not (args.out / f"{stem}__w{s:03d}.npz").exists()]
     print(
         f"{stem}: {len(todo)} to encode, {len(starts) - len(todo)} cached"
-        + ("" if starts else f" (< window {args.window}, skipped)")
+        + ("" if starts else f" (< window {args.causal or args.window}, skipped)")
     )
     if not todo:
         return 0
@@ -180,15 +209,16 @@ def extract_clip(path: Path, args, encode) -> int:
     full_size = frames.shape[1]
     off = (full_size - args.crop) // 2
     for start in todo:
+        first = 0 if args.causal else start  # causal windows need the past too
         feats = encode(
             frames[
-                start : start + args.window,
+                first : start + window,
                 off : off + args.crop,
                 off : off + args.crop,
             ]
         )
         pos, rad = crop_and_align_gt(
-            z["positions"], z["radii"], start, args.window, full_size, args.crop
+            z["positions"], z["radii"], start, window, full_size, args.crop
         )
         save_atomic(
             args.out / f"{stem}__w{start:03d}.npz",
@@ -196,7 +226,11 @@ def extract_clip(path: Path, args, encode) -> int:
             positions=pos,
             radii=rad,
             meta=json.dumps(
-                {**window_meta(z, stem, start, args.crop), "per_frame": args.per_frame}
+                {
+                    **window_meta(z, stem, start, args.crop),
+                    "per_frame": args.per_frame,
+                    "causal": args.causal,
+                }
             ),
         )
     return len(todo)
@@ -219,16 +253,23 @@ def main() -> None:
         action="store_true",
         help="encode each 2-frame tubelet alone: no latent frame sees the future",
     )
+    ap.add_argument(
+        "--causal",
+        type=int,
+        default=0,
+        help="N: encode each latent frame from the N frames ending at it (Step 16)",
+    )
     args = ap.parse_args()
     k, n = map(int, args.shard.split("/"))
+    if args.causal and args.per_frame:
+        ap.error("--causal and --per-frame are exclusive")
 
-    encode = make_encoder(pick_device(), args.per_frame)
+    encode = make_encoder(pick_device(), args.per_frame, args.causal)
     clips = sorted(glob.glob(str(args.data / "clip_*.npz")))[k::n]
     args.out.mkdir(parents=True, exist_ok=True)
     n_windows = sum(extract_clip(Path(f), args, encode) for f in clips)
     print(
-        f"\nWrote {n_windows} windows from {len(clips)} clips to {args.out} "
-        f"({n_windows * (args.window // TUBELET)} latent frames)"
+        f"\nWrote {n_windows} windows from {len(clips)} clips to {args.out}"
     )
 
 

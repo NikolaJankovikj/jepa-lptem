@@ -83,3 +83,62 @@ def test_per_frame_latents_see_only_their_own_tubelet():
     assert whole.shape == (6 // TUBELET, 256, 1024)
     assert np.allclose(whole[:2], after[:2], atol=1e-2)  # earlier latents untouched
     assert not np.allclose(whole[2], after[2], atol=1e-2)
+
+
+def test_causal_extract_clip_writes_one_window_from_the_first_full_past(tmp_path):
+    """--causal 8 on a 20-frame clip: one file __w006 with latents 3..9, and the
+    encoder is handed every frame from 0 so the first latent has its 8-frame past."""
+    import json
+    from types import SimpleNamespace
+
+    from extract_features import extract_clip
+
+    t, size = 20, 32
+    pos = np.zeros((1, t, 2))
+    pos[0, :, 0] = np.arange(t) + 10.0  # row = frame index + 10: shows which frames
+    pos[0, :, 1] = 16.0
+    clip = tmp_path / "clip_0000_static_physics.npz"
+    np.savez(clip, frames=np.zeros((t, size, size), np.uint8), positions=pos,
+             radii=np.ones((1, t)), drift=np.zeros(2), D=np.float64(1.0))
+    seen = []
+
+    def encode(win):
+        seen.append(len(win))
+        return np.zeros(((len(win) - 8) // TUBELET + 1, 256, 4), np.float16)
+
+    args = SimpleNamespace(out=tmp_path, causal=8, window=64, stride=36, crop=size,
+                           per_frame=False)
+    assert extract_clip(clip, args, encode) == 1
+    assert seen == [t]
+    z = np.load(tmp_path / "clip_0000_static_physics__w006.npz")
+    assert z["features"].shape == (7, 256, 4)  # latents 3..9
+    assert np.allclose(z["positions"][0, :, 0], np.arange(6, t, TUBELET) + 10.0)
+    meta = json.loads(str(z["meta"]))
+    assert (meta["start"], meta["causal"]) == (6, 8)
+    assert extract_clip(clip, args, encode) == 0  # resumable: cached, not redone
+
+
+@pytest.mark.gpu
+def test_causal_latents_never_see_later_frames():
+    from extract_features import make_encoder, pick_device
+
+    encode = make_encoder(pick_device(), causal=4)
+    frames = np.random.default_rng(0).integers(0, 255, (8, 256, 256), dtype=np.uint8)
+    before = encode(frames)
+    changed = frames.copy()
+    changed[6:] = 255 - changed[6:]  # alter only the last tubelet
+    after = encode(changed)
+    assert before.shape == (3, 256, 1024)  # windows ending at frames 4, 6, 8
+    assert np.array_equal(before[:2], after[:2])  # bit-identical: no look-ahead
+    assert not np.allclose(before[2], after[2], atol=1e-2)
+
+
+@pytest.mark.gpu
+def test_causal_2_equals_per_frame():
+    from extract_features import make_encoder, pick_device
+
+    frames = np.random.default_rng(1).integers(0, 255, (6, 256, 256), dtype=np.uint8)
+    a = make_encoder(pick_device(), causal=2)(frames).astype(np.float32)
+    b = make_encoder(pick_device(), per_frame=True)(frames).astype(np.float32)
+    cos = (a * b).sum(-1) / np.linalg.norm(a, axis=-1) / np.linalg.norm(b, axis=-1)
+    assert cos.min() > 0.999

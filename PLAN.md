@@ -749,6 +749,51 @@ Reading: at context 8 the bar needs reading noise near 0.2 px, 4× below today's
 
 **Budget.** ~1.5 weeks: M1–M2 3–4 days on the Mac, M3 2–3 GPU days, M4 1–2 days. L-ssl adds ~1 week.
 
+## Step 16 — Causal long-context check: was the whole-window result partly real? (drafted 2026-12-02, not run)
+
+**Question.** The whole-window cache (each 64-frame window encoded in one pass) gave the best numbers of the project: Gate 1 count R² 0.806 (per-frame 0.726), and predictor-v1 beat persistence on detection F1 at +1 (0.80 vs 0.55). The look-ahead check (`experiments/leak-check/`) showed the context latents had seen the future. But it could not separate two causes: v1 was trained on look-ahead contexts and tested on causal ones, so it was both deprived of the future **and** off its training distribution. **No model has ever been trained and tested on long-context latents that saw only the past.** This step does exactly that. It does not re-validate the old numbers (they stay invalid); it asks whether the *idea* behind them (let V-JEPA 2 see a long stretch of video, as it was pretrained to: `fpc64` = 64 frames per clip) helps once the future is removed.
+
+**Two hypotheses, both live.**
+- **H-long (long context is genuinely better).** V-JEPA 2 was pretrained on 64-frame clips; a 2-frame tubelet is far off that distribution. A past-only 64-frame window averages shot noise and gives the encoder its native input. Predicts: count recovers most of the gap to 0.806, and a predictor trained on causal-64 latents beats the context mean.
+- **H-leak (the gain was the future).** Predicts: causal-64 reads about like per-frame (count ≈ 0.73), and the forecaster does no better than the per-frame one.
+
+**Encoding (`causal-64`).** For latent frame t (input frames 2t, 2t+1), encode frames 2t−62 … 2t+1 (64 frames, past and present only) in one frozen V-JEPA 2 pass and **keep only the last tubelet's 256 tokens**. Every latent frame gets its own window; nothing after frame 2t+1 is ever in view. 100-frame clips have a full 64-frame past from **t = 31**, so the cache covers latent frames **31–49** (19 per clip, 38,000 in total).
+
+**Why these frames are enough.** v1's Gate-2 protocol used 8 context + 10 forecast latent frames. Context t = 31–38 → forecast t = 39–48 (+1 … +10) fits exactly, so v1's protocol is reused unchanged.
+
+**Controls, all on the same clips, split and latent frames 31–49:**
+- **per-frame** (2 frames, existing cache `dynamics-v1-perframe`, latent frames 31–49 of each clip);
+- **whole-window, leaky** (existing cache, window `w036`, same latent frames), reported for reference only, never as a candidate.
+Probes and predictors are retrained on these frames for every cache, so no comparison mixes frame ranges.
+
+**Part A: reading (Gate-1 protocol, `train_probes.py` unchanged).** Probes trained on latent frames 31–49 of each cache, test physics stratum, clip-bootstrap 95 % CIs (2000 draws, seed 0, paired).
+- **A-rule:** "long past context helps reading" iff count R² (causal-64 − per-frame) has a CI above 0. Reported: mean radius, area, F1, MSD/4Dt, reading sd per dose bin; how much of the gap to the leaky cache is closed, as (causal − per-frame) / (leaky − per-frame).
+
+**Part B: forecasting (v1 protocol, `train_predictor.py` + `eval_forecasts.py`, hyperparameters unchanged).** Predictor-v1 architecture retrained from scratch on causal-64 contexts (t = 31–38 → 39–48), and the identical run on per-frame latents of the same frames as the control. Probes = Part A's, per cache. Baselines per cache: persistence, context mean, floor.
+- **B-rule (primary):** on diffusion and reaction, causal-64 model's detection F1 at +1 minus its context mean's, CI above 0 **and** larger than the per-frame model's same difference (paired CI above 0). This is the honest version of v1's positive result.
+- **B-secondary:** size distance at +5 vs context mean; exponent over +1 … +10 vs truth (±0.1); the pooled linear forecaster (candidate A, `pooled_forecast.py`) on the frame-averaged causal-64 state, context 8 → +10.
+- **Drift check (reported):** v1's old advantage was "drift carried forward". Stage drift is coherent and legitimately predictable from a long past, but it is not particle physics. B's F1 gain is also reported split by the clip's drift speed (below / above the median).
+
+**Predictions (fixed before any number).**
+1. *(assistant)* Part A: count R² lands between per-frame and leaky (0.74–0.78), CI above per-frame: H-long partly right on reading.
+2. *(assistant)* Part B primary: fails. Half the particles leave their 16 px token within one step (`experiments/token-persistence/`), a structural limit no context length removes; any F1 gain over persistence is mostly drift, and the context mean matches it.
+3. *(assistant)* Pooled linear forecaster: a small gain over per-frame at +10, through lower reading noise.
+4. *(Nikola, 2026-12-03, before B1)* causal-64 is marginally better than the 2-frame (per-frame) window.
+
+**Steps**
+- [x] **B0 (Mac, done 2026-12-03:** all three tests pass, the model ones on MPS; smoke clip 0 at `--causal 32` gives 9 latents × 256 × 1024 at `__w030`, GT identical to the old cache's frames 30–46, cosine to the whole-window cache 0.77–0.79 and 0.89 on the last latent, which sees no future in either. `first_latent` is not stored: it is `start / frames_per_latent`, which every consumer already uses. `eval_forecasts.py` takes snippet starts 0 and 1 of the 19 latents, i.e. contexts 31–38 and 32–39. On the 16 GB Mac, run with `PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.4 PYTORCH_MPS_LOW_WATERMARK_RATIO=0.3`: an uncapped smoke ran the laptop out of memory.**) `extract_features.py --causal 64`: per clip, one output window holding latent frames 31–49 (meta: `causal: 64`, `first_latent: 31`), same alignment and crop as Step 6, so `train_probes.py`, `train_predictor.py` and `eval_forecasts.py` read it as is (check their window/stride handling). Tests: (i) **causality:** changing any frame after 2t+1 leaves latent t bit-identical; (ii) `--causal 2` equals the per-frame cache (cos 1.000); (iii) shapes. Smoke on `smoke_v3` with `--causal 32` (clips are 48 frames).
+- [ ] **B1 (PC).** Extract causal-64 for dynamics-v1 (38,000 passes of 64 frames, ~9.5× the Step 6 extraction; ~20 GB fp16). Both GPUs if free, one shard each; check `df -h` first. Audit as Step 6 (finite, shapes, centre-token AUC).
+- [ ] **B2 (PC).** Part A: probes on causal-64, per-frame and leaky, frames 31–49 only. Commit this Step (with prediction 4 filled in) **before** B2 runs.
+- [ ] **B3 (PC).** Part B: predictor on causal-64 and on per-frame (same frames, same seed, same epochs as v1), then `eval_forecasts.py`. Pooled forecaster on the Mac.
+- [ ] **B4 (Mac).** `experiments/causal-long/README.md` + `metrics.json`; every rule and prediction marked; same-day write-up.
+
+**Budget.** B0 2–3 days on the Mac; B1 roughly 1–2 GPU days (time a 50-clip shard first and replan if over 3 days); B2 ~1 day; B3 ~2 × 6.5 h; B4 1 day.
+
+**What each outcome means for the thesis.**
+- **A passes, B passes:** long causal context is a real improvement, and the per-frame decision cost signal. Results chapter gets a "context length in the encoder" section, and the pooled forecasts are rerun on causal-64.
+- **A passes, B fails:** the encoder reads better with more past, but forecasting is still limited by the token-level structure. Supports the existing story.
+- **A fails:** the whole-window gain was the future. The look-ahead section of the thesis gets its cleanest evidence.
+
 ---
 
 ## Decision gates recap
