@@ -118,23 +118,40 @@ def r_squared(pred: np.ndarray, true: np.ndarray) -> float:
 
 
 class WindowCache:
-    """Lazy view over the Step-6 cache: meta in memory, features on demand."""
+    """Lazy view over the Step-6 cache: meta in memory, features on demand.
 
-    def __init__(self, features_dir: Path):
-        self.files = sorted(glob.glob(str(features_dir / "*__w*.npz")))
-        if not self.files:
+    ``from_latent`` > 0 keeps only each clip's last window, cut to latent frames
+    ``from_latent`` onward (Step 16: caches compared on the same frames, 31-49).
+    ``meta["start"]`` is moved with the cut, so stitching and MSD times hold."""
+
+    def __init__(self, features_dir: Path, from_latent: int = 0):
+        files = sorted(glob.glob(str(features_dir / "*__w*.npz")))
+        if not files:
             raise SystemExit(f"no feature windows in {features_dir}")
-        self.meta = []
-        for f in self.files:
+        metas = []
+        for f in files:
             with np.load(f) as z:
-                self.meta.append(json.loads(str(z["meta"])))
+                metas.append(json.loads(str(z["meta"])))
+        self.files, self.meta, self.skip = files, metas, [0] * len(files)
+        if not from_latent:
+            return
+        last = {m["clip"]: (f, m) for f, m in zip(files, metas)}  # sorted: last start wins
+        self.files, self.meta, self.skip = [], [], []
+        for f, m in last.values():
+            skip = from_latent - m["start"] // m["frames_per_latent"]
+            if skip < 0:
+                raise SystemExit(f"{Path(f).name} starts after latent {from_latent}")
+            self.files.append(f)
+            self.meta.append({**m, "start": m["start"] + skip * m["frames_per_latent"]})
+            self.skip.append(skip)
 
     def load(self, i: int):
+        k = self.skip[i]
         with np.load(self.files[i]) as z:
             return (
-                z["features"].astype(np.float32),
-                z["positions"],
-                z["radii"],
+                z["features"][k:].astype(np.float32),
+                z["positions"][:, k:],
+                z["radii"][:, k:],
                 self.meta[i],
             )
 
@@ -142,8 +159,9 @@ class WindowCache:
         """Positions and radii only. Reads ~0.2 ms against ~40 ms for a full
         window: the target passes before training must not decompress every
         window's features just to throw them away."""
+        k = self.skip[i]
         with np.load(self.files[i]) as z:
-            return z["positions"], z["radii"]
+            return z["positions"][:, k:], z["radii"][:, k:]
 
 
 # --------------------------------- training -----------------------------------
@@ -291,6 +309,12 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--train-frac", type=float, default=1.0)
     ap.add_argument(
+        "--from-latent",
+        type=int,
+        default=0,
+        help="use each clip's last window from this latent frame on (Step 16: 31)",
+    )
+    ap.add_argument(
         "--probes", type=Path, help="score these trained probes instead of training"
     )
     args = ap.parse_args()
@@ -305,7 +329,7 @@ def main() -> None:
         else "cpu"
     )
 
-    cache = WindowCache(args.features)
+    cache = WindowCache(args.features, args.from_latent)
     clip_of = [m["clip"] for m in cache.meta]
     split = split_by_clip(clip_of, seed=args.seed)
     split["train"] = train_clips(split, args.train_frac, args.seed)
@@ -331,6 +355,7 @@ def main() -> None:
         "n_windows": len(cache.files),
         "epochs": args.epochs,
         "train_frac": args.train_frac,
+        "from_latent": args.from_latent,
         "probes": str(args.probes) if args.probes else None,
         "split": {k: sorted(v) for k, v in split.items()},
     }

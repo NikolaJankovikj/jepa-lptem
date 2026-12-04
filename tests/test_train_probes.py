@@ -133,3 +133,30 @@ def test_clip_predictions_stitch_windows_by_start():
     out = clip_predictions(att, Cache(), [0, 1], (np.zeros(3), np.ones(3)), "cpu")
     assert out["c"].shape == (6, 3)
     assert np.allclose(out["c"][:, 0], np.arange(6))
+
+
+def test_window_cache_from_latent_keeps_last_window_cut_to_the_same_frames(tmp_path):
+    """Step 16: a per-frame clip (windows at latents 0 and 18) and a causal clip
+    (one window at latent 31) both give latents 31.. with matching ground truth."""
+    import json
+
+    from train_probes import WindowCache
+
+    def window(name, start, n_lat):
+        lat = np.arange(start // 2, start // 2 + n_lat, dtype=np.float32)
+        np.savez(tmp_path / name, features=np.broadcast_to(lat[:, None, None], (n_lat, 2, 3)),
+                 positions=np.broadcast_to(lat[None, :, None], (1, n_lat, 2)),
+                 radii=np.ones((1, n_lat)),
+                 meta=json.dumps({"clip": name[:6], "start": start, "frames_per_latent": 2}))
+
+    window("clip_a__w000.npz", 0, 32)
+    window("clip_a__w036.npz", 36, 32)
+    window("clip_b__w062.npz", 62, 19)
+    cache = WindowCache(tmp_path, from_latent=31)
+    assert [Path(f).name for f in cache.files] == ["clip_a__w036.npz", "clip_b__w062.npz"]
+    for i in range(2):
+        feats, pos, rad, meta = cache.load(i)
+        assert meta["start"] == 62 and feats.shape[0] == 19
+        assert np.array_equal(feats[:, 0, 0], np.arange(31, 50))
+        assert np.array_equal(cache.load_gt(i)[0][0, :, 0], np.arange(31, 50))
+    assert len(WindowCache(tmp_path).files) == 3  # default unchanged
