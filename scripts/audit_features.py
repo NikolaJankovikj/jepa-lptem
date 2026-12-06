@@ -106,10 +106,14 @@ def split_windows(cache: WindowCache, n_windows: int, rng, seed: int):
     them -- the probe is scored on clips it never saw."""
     split = split_by_clip([m["clip"] for m in cache.meta], seed=seed)
     test_clips = split["val"] | split["test"]
-    idx = rng.permutation(len(cache.files))[:n_windows]
-    train = [i for i in idx if cache.meta[i]["clip"] not in test_clips]
-    test = [i for i in idx if cache.meta[i]["clip"] in test_clips]
-    return train, test
+    # Sampled from each side separately: drawn from all windows with the split's
+    # own seed, the sample *is* the split's first clips when there is one window
+    # per clip -- every sampled window lands in val/test and train is empty.
+    is_test = np.array([m["clip"] in test_clips for m in cache.meta])
+    n_test = n_windows // 5
+    train = rng.permutation(np.flatnonzero(~is_test))[: n_windows - n_test]
+    test = rng.permutation(np.flatnonzero(is_test))[:n_test]
+    return [int(i) for i in train], [int(i) for i in test]
 
 
 def check_spatial(cache: WindowCache, n_windows: int, seed: int = 0) -> None:
