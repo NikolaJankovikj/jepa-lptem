@@ -313,6 +313,12 @@ def parse_args():
         "--max-train-windows", type=int, default=0, help="0 = all (smoke runs cap it)"
     )
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--from-latent",
+        type=int,
+        default=0,
+        help="use each clip's last window from this latent frame on (Step 16: 31)",
+    )
     ap.add_argument("--init", type=Path, help="a predictor.pt to continue from")
     return ap.parse_args()
 
@@ -321,7 +327,7 @@ def main() -> None:
     args = parse_args()
     torch.manual_seed(args.seed)
     device = pick_device()
-    cache = WindowCache(args.features)
+    cache = WindowCache(args.features, args.from_latent)
     idx = split_windows(cache, args.max_train_windows)
     if args.init:
         init_state, stats = load_init(args.init, args)

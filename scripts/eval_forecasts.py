@@ -413,7 +413,9 @@ def main() -> None:
     args = ap.parse_args()
 
     device = pick_device()
-    cache = WindowCache(args.features)
+    # The frames the probes were trained on (Step 16 cuts every cache to 31-49).
+    from_latent = json.loads((args.gate1 / "metrics.json").read_text()).get("from_latent", 0)
+    cache = WindowCache(args.features, from_latent)
     test = split_indices(cache, args.gate1 / "metrics.json")["test"]
     probes = load_gate1(args.gate1, device)
     model, stats, ctx = load_predictor(args.predictor, device)
