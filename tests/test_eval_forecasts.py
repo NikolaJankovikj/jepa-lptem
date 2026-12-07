@@ -113,3 +113,22 @@ def test_load_gate1_takes_the_threshold_that_run_picked(tmp_path):
     )
     (tmp_path / "metrics.json").write_text(json.dumps({"val": {"threshold": 0.9}}))
     assert load_gate1(tmp_path, "cpu")[3] == 0.9
+
+
+def test_snippet_table_lines_up_methods_and_horizons():
+    from eval_forecasts import METHODS, snippet_table
+
+    def method(k):
+        return {"tp": np.arange(3) + k, "n_pred": np.full(3, 5), "w2": np.zeros(3),
+                "meanr_err": np.ones(3)}
+
+    rec = {"meta": {"clip": "c", "process": "diffusion", "stratum": "physics",
+                    "drift": [3.0, 4.0]},
+           "start": 31,
+           "truth": {"pos": [np.zeros((n, 2)) for n in (2, 3, 4)]},
+           "methods": {m: method(k) for k, m in enumerate(METHODS)}}
+    t = snippet_table([rec, rec])
+    assert t["tp"].shape == (2, len(METHODS), 3)
+    assert t["tp"][0, METHODS.index("ctxmean"), 2] == 2 + METHODS.index("ctxmean")
+    assert t["n_gt"].tolist() == [[2, 3, 4]] * 2
+    assert t["drift_speed"][0] == 5.0 and t["start"][0] == 31

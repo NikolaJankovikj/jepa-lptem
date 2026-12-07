@@ -194,6 +194,7 @@ def score_window(cache, i, model, probes, stats, ctx, device) -> list[dict]:
         futures = forecasts(model, feats, int(start), ctx, HORIZON, stats)
         records.append({
             "meta": meta,
+            "start": meta["start"] // meta["frames_per_latent"] + int(start),
             "truth": truth,
             "methods": {
                 m: score_method(probes, lat, truth, device)
@@ -204,6 +205,29 @@ def score_window(cache, i, model, probes, stats, ctx, device) -> list[dict]:
 
 
 # ------------------------------ aggregation ------------------------------------
+
+
+def snippet_table(records: list[dict]) -> dict:
+    """Per snippet x method x horizon detection counts and size errors, saved so
+    two runs can be compared paired, snippet for snippet (Step 16 Part B).
+    ``start`` is the clip's latent frame of the first context frame."""
+
+    def per_method(key):
+        return np.array([[r["methods"][m][key] for m in METHODS] for r in records])
+
+    return {
+        "clip": np.array([r["meta"]["clip"] for r in records]),
+        "start": np.array([r["start"] for r in records]),
+        "process": np.array([r["meta"]["process"] for r in records]),
+        "stratum": np.array([r["meta"]["stratum"] for r in records]),
+        "drift_speed": np.array([np.hypot(*r["meta"]["drift"]) for r in records]),
+        "methods": np.array(METHODS),
+        "tp": per_method("tp"),
+        "n_pred": per_method("n_pred"),
+        "n_gt": np.array([[len(p) for p in r["truth"]["pos"]] for r in records]),
+        "w2": per_method("w2"),
+        "meanr_err": per_method("meanr_err"),
+    }
 
 
 def horizon_summary(rows: list[dict], method: str, h: int) -> dict:
@@ -448,7 +472,8 @@ def main() -> None:
             default=float,
         )
     )
-    print(f"\nwrote {args.out}/metrics.json")
+    np.savez(args.out / "snippets.npz", **snippet_table(records))
+    print(f"\nwrote {args.out}/metrics.json and snippets.npz")
 
 
 if __name__ == "__main__":
