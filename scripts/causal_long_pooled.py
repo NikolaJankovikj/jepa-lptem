@@ -36,16 +36,26 @@ def fit_readout(x: np.ndarray, ctx: dict) -> tuple[Readout, dict]:
     return readout, {"readout_lambda": readout.lam, "readout_r2_radius_test_physics": r2}
 
 
-def radius_errors(pooled, ctx: dict) -> tuple[dict, dict]:
-    """Per window, per method: |read mean radius - truth| at +1..+10 ``(W, 10)``."""
+def radius_forecasts(
+    pooled, ctx: dict, ctx_len: int = CTX, horizon: int = HORIZON
+) -> tuple[dict, np.ndarray, dict]:
+    """Read mean radius ``(W, horizon)`` per method (persistence, ctxmean, floor,
+    linear) from frames ``0 .. ctx_len + horizon`` of each window, the truth, and
+    the fit stats."""
     x = pooled["mean"].astype(np.float32)
     readout, fit_stats = fit_readout(x, ctx)
-    z = ((x - readout.x_mu) / readout.x_sd)[:, : CTX + HORIZON]
-    forecasts = held_forecasts(z, HORIZON)
-    forecasts["linear"], linear_fit = linear_candidate(z, ctx["split"], HORIZON)
-    truth = ctx["targets"][:, CTX : CTX + HORIZON, RADIUS]
-    errors = {m: np.abs(read_z(readout, f)[..., RADIUS] - truth) for m, f in forecasts.items()}
-    return errors, fit_stats | {"linear_lambda": linear_fit["lambda"]}
+    z = ((x - readout.x_mu) / readout.x_sd)[:, : ctx_len + horizon]
+    forecasts = held_forecasts(z, horizon)
+    forecasts["linear"], linear_fit = linear_candidate(z, ctx["split"], horizon)
+    truth = ctx["targets"][:, ctx_len : ctx_len + horizon, RADIUS]
+    radius = {m: read_z(readout, f)[..., RADIUS] for m, f in forecasts.items()}
+    return radius, truth, fit_stats | {"linear_lambda": linear_fit["lambda"]}
+
+
+def radius_errors(pooled, ctx: dict) -> tuple[dict, dict]:
+    """Per window, per method: |read mean radius - truth| at +1..+10 ``(W, 10)``."""
+    radius, truth, fit_stats = radius_forecasts(pooled, ctx)
+    return {m: np.abs(r - truth) for m, r in radius.items()}, fit_stats
 
 
 def load_run(pooled: Path, probes: Path) -> tuple[dict, dict, np.ndarray, np.ndarray]:

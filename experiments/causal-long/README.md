@@ -56,6 +56,17 @@ Each cache pooled from latent 31 (`pool_features.py --from-latent 31`, token mea
 - **Reading error (floor), per-frame − causal-64:** +0.02 [−0.08, +0.12] and −0.09 [−0.25, +0.06]. The gain is **not** lower reading noise.
 - Caveats: lambda is picked at +10, so the linear forecast is worse than persistence at +1 (e.g. 0.78 vs 0.57 px, diffusion causal-64). Every snippet starts at latent 31, and at t = 31 causal-64's window reaches back to frame 0, so its context spans the clip's whole history (per-frame's: frames 62–77 only). The likeliest reading is that a longer past gives a better growth-rate estimate, which a linear extrapolation of the pooled state can use; this is history length, not better token reading. Exponents not computed here.
 
+## Side check: history or the encoder's view? (`history.json`, `scripts/history_length_check.py`, 2026-12-08, report only)
+
+Per-frame pooled state, each clip's two windows stitched to 50 latents, the same forecast frames 39–48, longer contexts, one readout, candidate A refit per context. Mean-radius MAE at +10 (px), gain over context 8 with paired clip CIs:
+
+| context (latents) | 8 | 16 | 24 | 32 | 39 (from frame 0) | causal-64, context 8 |
+|---|---|---|---|---|---|---|
+| diffusion | 0.94 | 0.85 | 0.76 (+0.17 [+0.03, +0.32]) | 0.75 | **0.69** (+0.24 [−0.06, +0.54]) | 0.66 |
+| reaction | 1.99 | 1.87 | 1.71 (+0.27 [+0.01, +0.50]) | **1.60** (+0.39 [+0.10, +0.64]) | 1.62 (+0.36 [+0.03, +0.64]) | 1.30 |
+
+On diffusion a long per-frame history reaches causal-64's error: the gain is the history. On reaction it closes about half the gap (1.99 → 1.60 against 1.30): the encoder's long view adds to the history there. Caveat: the causal-64 number is from its own cache and readout, so that last comparison is not paired; the per-frame context-8 number here (0.94 / 1.99) differs from Step 16's (0.83 / 1.86) because the readout is fit on all 50 stitched frames.
+
 ## Predictions (fixed before any number)
 
 1. *(assistant)* Part A count lands in 0.74–0.78 with CI above per-frame: **wrong.** Per-frame itself reads 0.80 on these late frames, and the CI crosses 0.

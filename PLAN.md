@@ -796,7 +796,7 @@ Probes and predictors are retrained on these frames for every cache, so no compa
 
 ---
 
-## Step 17 — Forecasting on adapted (LoRA) features (drafted 2026-12-08, not run)
+## Step 17 — Forecasting on adapted (LoRA) features (drafted 2026-12-08; Part C done 2026-12-08, C-rule PASS)
 
 **Question.** The LoRA-adapted encoder reads the present much better than the frozen one (Step 15, `experiments/encoder-compare/`, 100 % data: count R² 0.843 vs 0.726, mean-radius reading sd 0.62 vs 0.93 px), but no forecaster has ever run on its features. Step 16 showed that the position-free (pooled) forecast is the part that responds to a better context, while token forecasts are capped by particles leaving their token. **Does better reading buy better forecasts, and where?**
 
@@ -812,18 +812,18 @@ Probes and predictors are retrained on these frames for every cache, so no compa
 
 **Part D: tokens (secondary).** Gate-1 probes and predictor-v1 retrained on the LoRA cache, `eval_forecasts.py`, compared with the per-frame run by the Step 16 B-rule machinery (`causal_long_forecast.py` generalised to any two runs): F1 at +1 over context mean and over persistence, size at +5.
 
-**Side check (Mac, existing data).** Step 16's pooled gain was most likely history length. `longer_context.py` already forecasts the per-frame pooled state from contexts 8–24: check whether its +10 mean-radius error at context 16–24 matches causal-64's (0.66 / 1.30 px on frames 39–48). Report only; no rule.
+**Side check: done 2026-12-08** (`scripts/history_length_check.py`, `experiments/causal-long/history.json`, README there): per-frame, same frames 39–48, context 8 → 39 latents: diffusion 0.94 → 0.69 px (causal-64 0.66), reaction 1.99 → 1.60 (causal-64 1.30). History explains diffusion, about half of reaction. Report only; no rule.
 
 **Predictions (fixed before any number).**
-1. *(assistant)* C-rule passes on both processes, by roughly the reading-noise drop (~0.2–0.4 px at +24); exponents move toward truth but stay outside ±0.1.
+1. *(assistant)* C-rule passes on both processes, by roughly the reading-noise drop (~0.2–0.4 px at +24); exponents move toward truth but stay outside ±0.1. **Right on rule, size and mechanism; diffusion's exponent came inside ±0.1, reaction's did not.**
 2. *(assistant)* Part D: token F1 at +1 over persistence unchanged within ±0.03; the structural cap holds.
-3. *(Nikola)* …
+3. *(Nikola)* Not recorded before the result.
 
 **Steps**
 - [x] **C0 (Mac, done 2026-12-08:** `LoraVJEPA.merged_from_reader` merges the reader's 192 LoRA tensors into plain V-JEPA 2, so extraction runs the frozen path unchanged; `--lora` requires `--per-frame`; meta records `lora`. Both tests pass on MPS (tokens = the Reader's LoRA encoder at cos > 0.999 and far from frozen; zero LoRA = frozen within fp16). Smoke on 2 `smoke_v3` clips with a random LoRA: (24, 256, 1024), finite.**) `extract_features.py --lora <reader.pt>`: per-frame encode with the LoRA weights loaded into `LoraVJEPA`. Tests: (i) the loaded encoder's tokens equal `train_encoder_compare.Reader.encoder`'s on one clip (cos 1.000); (ii) with LoRA zeroed it equals the frozen per-frame cache. Smoke on `smoke_v3`.
-- [ ] **C1 (PC).** Copy nothing: `reader.pt` is already on the PC. Extract `data/features/dynamics-v1-lora100` (both GPUs, one shard each; about the per-frame extraction's time; ~68 GB, so `df -h` first and delete the leaky whole-window cache, which nothing reads after Step 16). Audit as Step 6.
-- [ ] **C2 (PC, CPU).** `pool_features.py` → pooled file (~1.6 GB) to the Mac.
-- [ ] **C3 (Mac).** P1 readout + candidate A + C-rule report; side check.
+- [x] **C1 (PC, done 2026-12-08).** Copy nothing: `reader.pt` is already on the PC. Extract `data/features/dynamics-v1-lora100` (both GPUs, one shard each; about the per-frame extraction's time; ~68 GB, so `df -h` first and delete the leaky whole-window cache, which nothing reads after Step 16). Audit as Step 6.
+- [x] **C2 (PC, CPU, done 2026-12-08).** `pool_features.py` → pooled file (~1.6 GB) to the Mac.
+- [x] **C3 (Mac, done 2026-12-08:** `lora_forecast_pooled.py` → `experiments/lora-forecast/`. Readout R² 0.877 → 0.943. Frozen − LoRA, linear at +24: diffusion +0.25 [+0.04, +0.46], reaction +0.35 [+0.11, +0.60] px → **C-rule PASS**. Reading error drops by the same amount (+0.24 / +0.32 px), so the gain is reading. Exponents 0.208 / 0.269 → 0.270 / 0.319, static 0.015; Gate 2′ still FAIL on reaction.**) P1 readout + candidate A + C-rule report; side check.
 - [ ] **D1 (PC).** Gate-1 probes and predictor-v1 on the LoRA cache, `eval_forecasts.py` (~5 h + ~4 h).
 - [ ] **C4 (Mac).** `experiments/lora-forecast/README.md`, every rule and prediction marked; thesis: a paragraph in the encoder section and the summary table.
 

@@ -397,9 +397,21 @@ property of the frames.
 
 Does the better reading change RQ1? We had fixed in advance that the position-free
 forecaster would be rerun on the adapted encoder if its reading sd fell to 0.6\,px or
-below. LoRA reads 0.621 $[0.571, 0.674]$\,px, so the rerun is not triggered, and the
-exponent analysis of Section~\ref{sec:res-rq1} stands with the frozen encoder. The margin
-is well inside the noise.
+below. LoRA reads 0.621 $[0.571, 0.674]$\,px, so that rule did not trigger the rerun.
+We ran it anyway, as a new question with its own criterion fixed beforehand: the adapted
+encoder improves growth forecasting if the linear forecaster's mean-radius error at
+$+24$, frozen minus adapted, has a paired interval above 0 on diffusion and on reaction.
+The adapted encoder extracted the per-frame features of every clip, and the readout and
+forecaster were refit on them exactly as for the frozen encoder, on the same split, which
+the adaptation had also used. It passes: the error falls by $0.25$ $[0.04, 0.46]$\,px on
+diffusion and $0.35$ $[0.11, 0.60]$\,px on reaction (from 1.59 and 2.22\,px, about
+16\,\%), the same amount by which the error of reading the true future falls ($0.24$ and
+$0.32$\,px). The exponents rise from 0.208 / 0.269 to 0.270 / 0.319, with static clips
+still at 0.015. Diffusion is now within the $\pm 0.1$ bar, but reaction is not. This is
+the movement Section~\ref{sec:res-rq1} predicts: the damping comes from reading noise, and
+less noise lifts it. Unlike the long-past gain of the next section, this gain comes from
+reading. The adaptation was trained on labels, so it bounds from above what a label-free
+adaptation could give.
 
 \subsection{A Long Past Without the Future}
 \label{sec:res-causal-long}
@@ -453,7 +465,11 @@ lower reading noise: reading the true future is equally accurate from both state
 (differences $+0.02$ and $-0.09$\,px, intervals spanning zero). The likelier source is
 history: at latent frame 31 the causal-64 context reaches back to the first frame of the
 clip, the per-frame context only to frame 62, and a longer history pins down the growth
-rate better. Of our predictions, the one for this gain was right about its size and wrong
+rate better. A direct check supports this: the per-frame state given longer contexts of
+the same clips, forecasting the same frames, improves from 0.94 to 0.69\,px on diffusion
+when its context reaches back to the first frame, matching causal-64's 0.66, and from
+1.99 to 1.60\,px on reaction, about half of the way to causal-64's 1.30. On diffusion
+the gain is the history; on reaction the encoder's long view adds to it. Of our predictions, the one for this gain was right about its size and wrong
 about its cause, and the one that causal-64 would read count better was wrong.
 
 \subsection{Summary}
@@ -497,10 +513,11 @@ the real movies we could obtain.
     Long past context
       & A causal 64-frame window reads and forecasts particles no better than one
         tubelet; the leaky cache's win was the future. It helps only the position-free
-        growth forecast, most likely through the longer history. \\ \addlinespace
+        growth forecast, largely through the longer history. \\ \addlinespace
     Encoder
       & Frozen V-JEPA~2 is the weakest reader; LoRA adaptation ties a CNN with full data
-        and leads it with 10\,\% of the labels. \\
+        and leads it with 10\,\% of the labels. Its lower reading noise cuts the growth
+        forecast's error at $+24$ by about 16\,\% and lifts the exponents. \\
     \bottomrule
   \end{tabular}
 \end{table}

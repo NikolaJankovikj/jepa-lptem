@@ -21,7 +21,8 @@ position-free state it made available. Forecast
 quality falls strongly with horizon and mildly with dose. Prediction error detects
 particle merges as they happen but does not anticipate them, and simple baselines detect
 them as well. Adapting the encoder with LoRA reads the present markedly better than
-freezing it, most of all when labels are few, without changing these conclusions. None of
+freezing it, most of all when labels are few, and makes the growth forecast about
+16\,\% more accurate, by exactly its lower reading noise. None of
 it transfers to published real LPTEM movies with a frozen encoder, so the results are
 those of a simulation study.
 

@@ -108,7 +108,10 @@ starts from exactly those features, but not in a form a light probe reads well. 
 adaptation recovers it, and is most valuable with few labels: with 10\,\% of the training
 clips it matches the frozen encoder trained on all of them. When labelled clips are scarce, adapting a pretrained video encoder is therefore the better
 choice than either freezing it or training a small network from scratch. The better
-reading did not, by our pre-registered rule, change the growth-forecast conclusions.
+reading also carries into forecasting: the position-free forecast on adapted features
+is about 16\,\% more accurate at $+24$, by exactly the drop in reading error, and its
+exponents move toward the truth. The adaptation used labels, so a label-free adaptation
+is the natural next step to see how much of that gain survives without them.
 
 \subsection{Limitations}
 \label{sec:limitations}
@@ -147,11 +150,6 @@ reading did not, by our pre-registered rule, change the growth-forecast conclusi
     dynamics~\cite{lpwm} or forecasters that output a distribution, judged with a
     proper distributional score, instead of a single latent; and the same comparison in
     pixel space, against a stochastic video model.
-  \item \emph{History length against encoder context}: giving the per-frame
-    position-free forecaster an equally long history would show whether the gain of
-    causal 64-frame encoding (Section~\ref{sec:res-causal-long}) is the history or the
-    encoder's long view; and the forecasters have not yet been run on the adapted
-    encoder's features.
   \item \emph{Learning the invariance}: training the encoder or a projection so that its
     state is forecastable, rather than choosing the frame mean by hand.
   \item \emph{Thickness and denser assemblies}: clips that vary the liquid thickness, and
