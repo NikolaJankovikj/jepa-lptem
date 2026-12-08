@@ -147,6 +147,11 @@ reading did not, by our pre-registered rule, change the growth-forecast conclusi
     dynamics~\cite{lpwm} or forecasters that output a distribution, judged with a
     proper distributional score, instead of a single latent; and the same comparison in
     pixel space, against a stochastic video model.
+  \item \emph{History length against encoder context}: giving the per-frame
+    position-free forecaster an equally long history would show whether the gain of
+    causal 64-frame encoding (Section~\ref{sec:res-causal-long}) is the history or the
+    encoder's long view; and the forecasters have not yet been run on the adapted
+    encoder's features.
   \item \emph{Learning the invariance}: training the encoder or a projection so that its
     state is forecastable, rather than choosing the frame mean by hand.
   \item \emph{Thickness and denser assemblies}: clips that vary the liquid thickness, and

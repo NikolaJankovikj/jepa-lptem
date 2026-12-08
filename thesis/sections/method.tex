@@ -64,7 +64,8 @@ clear win of the first forecaster (detection F1 0.80 against 0.56 for persistenc
 $+1$) fell to 0.54 with honest contexts (Figure~\ref{fig:lookahead}). With per-frame encoding, frames shared between
 windows agree at cosine 1.000. Every result in this thesis uses per-frame features; the
 earlier results were discarded. The warning applies to any latent world model built on
-a video encoder with temporal attention.
+a video encoder with temporal attention. Whether a long window helps once its future is
+removed is tested separately in Section~\ref{sec:res-causal-long}.
 
 \begin{figure}[t]
   \centering

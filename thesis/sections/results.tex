@@ -401,6 +401,61 @@ below. LoRA reads 0.621 $[0.571, 0.674]$\,px, so the rerun is not triggered, and
 exponent analysis of Section~\ref{sec:res-rq1} stands with the frozen encoder. The margin
 is well inside the noise.
 
+\subsection{A Long Past Without the Future}
+\label{sec:res-causal-long}
+
+The look-ahead leak (Section~\ref{sec:encoder}) left one question open: was the first
+cache's advantage only the future, or also the long context, which V-JEPA~2 was
+pretrained on (64 frames)? We encoded every latent frame $t$ from the 64 frames that end
+with it, $2t-62, \ldots, 2t+1$, in one pass, and kept only the last tubelet's tokens
+(\emph{causal-64}). Changing any later frame leaves the latent bit-identical. A
+100-frame clip has a full 64-frame past from latent frame 31, so the comparison runs on
+latent frames 31--49, against per-frame encoding and the leaky whole-window cache on the
+same frames, with probes and forecasters retrained per cache. The rules and four
+predictions were fixed before the 17 GPU-hours of extraction.
+
+\begin{table}[h]
+  \centering
+  \caption{Causal 64-frame encoding against per-frame encoding (test, physics stratum,
+    latent frames 31--49, paired 95\,\% intervals). Positive differences favour
+    causal-64.}
+  \label{tab:causal-long}
+  \small
+  \begin{tabular}{lccc}
+    \toprule
+    & per-frame & causal-64 & causal-64 $-$ per-frame \\
+    \midrule
+    $R^2$ count & 0.802 & 0.825 & $+0.023$ $[-0.016, +0.075]$ \\
+    $R^2$ total area & 0.933 & 0.906 & $-0.027$ $[-0.035, -0.017]$ \\
+    \addlinespace
+    F1 at $+1$ over context mean, diffusion & $+0.298$ & $+0.291$ & $-0.007$ $[-0.049, +0.034]$ \\
+    F1 at $+1$ over context mean, reaction & $+0.349$ & $+0.279$ & $-0.071$ $[-0.122, -0.017]$ \\
+    \addlinespace
+    radius MAE at $+10$, linear, diffusion (px) & 0.83 & 0.66 & $+0.17$ $[-0.08, +0.43]$ \\
+    radius MAE at $+10$, linear, reaction (px) & 1.86 & 1.30 & $+0.56$ $[+0.29, +0.84]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:causal-long} gives the answer. A long past does not measurably help
+reading: count rises by 0.023 with an interval spanning zero (the leaky cache reads
+0.838), and size is read slightly worse. It does not help the token forecaster either:
+both forecasters beat the context mean at $+1$ by the same margin on diffusion, causal-64
+by less on reaction, and both still lose to persistence on size at $+5$. Splitting the
+clips by stage-drift speed changes neither. The first cache's forecasting win was
+therefore the future in view, not the context length.
+
+One gain survives, at the position-free level. The linear forecaster of
+Section~\ref{sec:res-rq1}, on the frame-averaged causal-64 state, beats persistence on
+mean radius at $+10$ (by 0.36 $[0.05, 0.67]$\,px on diffusion and 0.32 $[0.04, 0.59]$ on
+reaction) where the per-frame state does not, and beats per-frame on reaction. It is not
+lower reading noise: reading the true future is equally accurate from both states
+(differences $+0.02$ and $-0.09$\,px, intervals spanning zero). The likelier source is
+history: at latent frame 31 the causal-64 context reaches back to the first frame of the
+clip, the per-frame context only to frame 62, and a longer history pins down the growth
+rate better. Of our predictions, the one for this gain was right about its size and wrong
+about its cause, and the one that causal-64 would read count better was wrong.
+
 \subsection{Summary}
 \label{sec:res-summary}
 
@@ -439,6 +494,10 @@ the real movies we could obtain.
     Real data
       & No transfer: real movies lie outside the simulated feature distribution, and the
         forecaster loses to the context mean on every movie. \\ \addlinespace
+    Long past context
+      & A causal 64-frame window reads and forecasts particles no better than one
+        tubelet; the leaky cache's win was the future. It helps only the position-free
+        growth forecast, most likely through the longer history. \\ \addlinespace
     Encoder
       & Frozen V-JEPA~2 is the weakest reader; LoRA adaptation ties a CNN with full data
         and leads it with 10\,\% of the labels. \\
