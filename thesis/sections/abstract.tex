@@ -18,7 +18,10 @@ single guess erases them. A position-free state, the frame average of the tokens
 forecast without labels; a linear forecaster on it carries each clip's growth beyond every
 trend-blind baseline, and its remaining exponent error is what eight to sixteen noisy
 frames allow. A pixel-space forecaster trained on the same clips erases the particles
-instead, and the growth read off its frames is as large on static clips as on growing ones. Forecast quality degrades strongly with horizon and mildly with electron
+instead, and the growth read off its frames is as large on static clips as on growing ones.
+Encoding each frame at the end of a 64-frame window of its past, the encoder's
+pretraining length, reads and forecasts particles no better than encoding it alone; it improves only the growth
+forecast, most likely through the longer history it sees. Forecast quality degrades strongly with horizon and mildly with electron
 dose. Prediction error detects particle merges as they happen but does not anticipate
 them, and simple baselines detect them as well. None of these results transfers to
 published real LPTEM movies, which lie outside the simulated feature distribution. The

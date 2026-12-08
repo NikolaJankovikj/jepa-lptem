@@ -106,7 +106,7 @@ def test_causal_extract_clip_writes_one_window_from_the_first_full_past(tmp_path
         seen.append(len(win))
         return np.zeros(((len(win) - 8) // TUBELET + 1, 256, 4), np.float16)
 
-    args = SimpleNamespace(out=tmp_path, causal=8, window=64, stride=36, crop=size,
+    args = SimpleNamespace(out=tmp_path, causal=8, lora=None, window=64, stride=36, crop=size,
                            per_frame=False)
     assert extract_clip(clip, args, encode) == 1
     assert seen == [t]
@@ -142,3 +142,51 @@ def test_causal_2_equals_per_frame():
     b = make_encoder(pick_device(), per_frame=True)(frames).astype(np.float32)
     cos = (a * b).sum(-1) / np.linalg.norm(a, axis=-1) / np.linalg.norm(b, axis=-1)
     assert cos.min() > 0.999
+
+
+def _saved_lora_reader(tmp_path, scale):
+    """A LoRA encoder with its B matrices set to ``scale`` x noise, saved the way
+    ``train_encoder_compare.save`` keeps a Reader's encoder weights."""
+    import torch
+    from train_encoder_compare import LoraVJEPA
+
+    enc = LoraVJEPA()
+    gen = torch.Generator().manual_seed(0)
+    with torch.no_grad():
+        for name, p in enc.named_parameters():
+            if "lora_B" in name:
+                p.copy_(scale * torch.randn(p.shape, generator=gen))
+    keep = {f"encoder.{k}": v for k, v in enc.state_dict().items() if "lora_" in k}
+    torch.save(keep, tmp_path / "reader.pt")
+    return enc, tmp_path / "reader.pt"
+
+
+@pytest.mark.gpu
+def test_lora_extraction_equals_the_trained_lora_encoder(tmp_path):
+    """Step 17: the merged encoder in the extraction path gives the tokens the
+    Reader's own LoRA encoder gives on the same tubelets."""
+    import torch
+
+    from extract_features import make_encoder, pick_device
+
+    enc, path = _saved_lora_reader(tmp_path, 0.01)
+    frames = np.random.default_rng(2).integers(0, 255, (4, 256, 256), dtype=np.uint8)
+    got = make_encoder(pick_device(), per_frame=True, lora=path)(frames).astype(np.float32)
+    with torch.no_grad():
+        want = enc.eval()(torch.from_numpy(frames).reshape(2, TUBELET, 256, 256)).numpy()
+    want = want.reshape(got.shape)
+    base = make_encoder(pick_device(), per_frame=True)(frames).astype(np.float32)
+    cos = (got * want).sum(-1) / np.linalg.norm(got, axis=-1) / np.linalg.norm(want, axis=-1)
+    assert cos.min() > 0.999
+    assert np.abs(got - base).mean() > 10 * np.abs(got - want).mean()  # LoRA changed it
+
+
+@pytest.mark.gpu
+def test_zero_lora_extraction_equals_the_frozen_encoder(tmp_path):
+    from extract_features import make_encoder, pick_device
+
+    _, path = _saved_lora_reader(tmp_path, 0.0)
+    frames = np.random.default_rng(3).integers(0, 255, (4, 256, 256), dtype=np.uint8)
+    a = make_encoder(pick_device(), per_frame=True, lora=path)(frames).astype(np.float32)
+    b = make_encoder(pick_device(), per_frame=True)(frames).astype(np.float32)
+    assert np.abs(a - b).max() < 1e-2

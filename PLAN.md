@@ -820,7 +820,7 @@ Probes and predictors are retrained on these frames for every cache, so no compa
 3. *(Nikola)* …
 
 **Steps**
-- [ ] **C0 (Mac).** `extract_features.py --lora <reader.pt>`: per-frame encode with the LoRA weights loaded into `LoraVJEPA`. Tests: (i) the loaded encoder's tokens equal `train_encoder_compare.Reader.encoder`'s on one clip (cos 1.000); (ii) with LoRA zeroed it equals the frozen per-frame cache. Smoke on `smoke_v3`.
+- [x] **C0 (Mac, done 2026-12-08:** `LoraVJEPA.merged_from_reader` merges the reader's 192 LoRA tensors into plain V-JEPA 2, so extraction runs the frozen path unchanged; `--lora` requires `--per-frame`; meta records `lora`. Both tests pass on MPS (tokens = the Reader's LoRA encoder at cos > 0.999 and far from frozen; zero LoRA = frozen within fp16). Smoke on 2 `smoke_v3` clips with a random LoRA: (24, 256, 1024), finite.**) `extract_features.py --lora <reader.pt>`: per-frame encode with the LoRA weights loaded into `LoraVJEPA`. Tests: (i) the loaded encoder's tokens equal `train_encoder_compare.Reader.encoder`'s on one clip (cos 1.000); (ii) with LoRA zeroed it equals the frozen per-frame cache. Smoke on `smoke_v3`.
 - [ ] **C1 (PC).** Copy nothing: `reader.pt` is already on the PC. Extract `data/features/dynamics-v1-lora100` (both GPUs, one shard each; about the per-frame extraction's time; ~68 GB, so `df -h` first and delete the leaky whole-window cache, which nothing reads after Step 16). Audit as Step 6.
 - [ ] **C2 (PC, CPU).** `pool_features.py` → pooled file (~1.6 GB) to the Mac.
 - [ ] **C3 (Mac).** P1 readout + candidate A + C-rule report; side check.

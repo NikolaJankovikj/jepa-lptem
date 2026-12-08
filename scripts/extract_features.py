@@ -34,6 +34,8 @@ Remote, one shard per GPU into the same --out (re-run the same command to resume
 ``--causal N`` (Step 16) gives every latent frame its own N-frame, past-only
 window instead: one file per clip, ``__w{N-2:03d}``, holding latent frames
 N/2-1 ... T/2-1, so the downstream scripts read it as an ordinary window.
+
+``--lora reader.pt --per-frame`` (Step 17) encodes with a Step-15 LoRA encoder.
 """
 
 from __future__ import annotations
@@ -135,7 +137,9 @@ def save_atomic(path: Path, **arrays) -> None:
     os.replace(partial, path)
 
 
-def make_encoder(device: str, per_frame: bool = False, causal: int = 0):
+def make_encoder(
+    device: str, per_frame: bool = False, causal: int = 0, lora: Path | None = None
+):
     """The frozen encoder as a function: ``(T, crop, crop)`` uint8 frames -> fp16
     features ``(T / TUBELET, 256, D)``.
 
@@ -148,13 +152,22 @@ def make_encoder(device: str, per_frame: bool = False, causal: int = 0):
     ``causal`` = N > 0 instead runs one pass per latent frame over the N frames
     ending at it and keeps only the last tubelet's tokens: a long view of the
     past and nothing after. Output ``((T - N) / TUBELET + 1, 256, D)``; the first
-    latent covers input frames N-2, N-1."""
+    latent covers input frames N-2, N-1.
+
+    ``lora`` loads a trained ``train_encoder_compare.py`` reader's LoRA weights,
+    merged into the encoder (Step 17); the encoder is then no longer frozen
+    V-JEPA 2 but runs through the same path."""
     if causal and (causal < TUBELET or causal % TUBELET):
         raise ValueError(f"--causal must be a positive multiple of {TUBELET}")
     import torch
     from transformers import VJEPA2Model
 
-    model = VJEPA2Model.from_pretrained(MODEL_NAME).eval().to(device)
+    if lora:
+        from train_encoder_compare import LoraVJEPA
+
+        model = LoraVJEPA.merged_from_reader(lora).eval().to(device)
+    else:
+        model = VJEPA2Model.from_pretrained(MODEL_NAME).eval().to(device)
     processor = load_processor()
 
     def encode(win: np.ndarray) -> np.ndarray:
@@ -230,6 +243,7 @@ def extract_clip(path: Path, args, encode) -> int:
                     **window_meta(z, stem, start, args.crop),
                     "per_frame": args.per_frame,
                     "causal": args.causal,
+                    "lora": str(args.lora) if args.lora else None,
                 }
             ),
         )
@@ -259,12 +273,19 @@ def main() -> None:
         default=0,
         help="N: encode each latent frame from the N frames ending at it (Step 16)",
     )
+    ap.add_argument(
+        "--lora",
+        type=Path,
+        help="reader.pt of a LoRA run (Step 15); needs --per-frame, as it was trained",
+    )
     args = ap.parse_args()
     k, n = map(int, args.shard.split("/"))
     if args.causal and args.per_frame:
         ap.error("--causal and --per-frame are exclusive")
+    if args.lora and not args.per_frame:
+        ap.error("--lora needs --per-frame: the adapters were trained on single tubelets")
 
-    encode = make_encoder(pick_device(), args.per_frame, args.causal)
+    encode = make_encoder(pick_device(), args.per_frame, args.causal, args.lora)
     clips = sorted(glob.glob(str(args.data / "clip_*.npz")))[k::n]
     args.out.mkdir(parents=True, exist_ok=True)
     n_windows = sum(extract_clip(Path(f), args, encode) for f in clips)

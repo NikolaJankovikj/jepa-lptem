@@ -115,6 +115,20 @@ class LoraVJEPA(nn.Module):
         out = self.model(pixel_values_videos=vjepa_input(frames), skip_predictor=True)
         return out.last_hidden_state
 
+    @classmethod
+    def merged_from_reader(cls, path: Path) -> nn.Module:
+        """The plain V-JEPA 2 model with a trained Reader's LoRA merged in
+        (Step 17): the frozen extraction path then runs it unchanged."""
+        enc = cls()
+        state = torch.load(path, map_location="cpu")
+        lora = {k.removeprefix("encoder."): v for k, v in state.items() if k.startswith("encoder.")}
+        expected = {k for k in enc.state_dict() if "lora_" in k}
+        if not lora or set(lora) != expected:
+            msg = f"{path}: LoRA weights do not match the encoder ({len(lora)} vs {len(expected)})"
+            raise SystemExit(msg)
+        enc.load_state_dict(lora, strict=False)
+        return enc.model.merge_and_unload()
+
 
 def make_encoder(name: str) -> tuple[nn.Module, int]:
     if name == "cnn":
