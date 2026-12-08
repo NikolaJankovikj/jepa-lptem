@@ -73,13 +73,13 @@ def read_z(readout: Readout, z: np.ndarray) -> np.ndarray:
 # ------------------------------ forecasts ---------------------------------------
 
 
-def held_forecasts(z: np.ndarray) -> dict:
-    """``(W, ctx + 24, D)`` z-scored pooled states -> persistence / ctxmean / floor
-    ``(W, 24, D)``. The context is everything before the last HORIZON frames."""
+def held_forecasts(z: np.ndarray, horizon: int = HORIZON) -> dict:
+    """``(W, ctx + horizon, D)`` z-scored pooled states -> persistence / ctxmean /
+    floor ``(W, horizon, D)``. The context is everything before the last horizon frames."""
     return {
-        "persistence": np.repeat(z[:, -HORIZON - 1 : -HORIZON], HORIZON, axis=1),
-        "ctxmean": np.repeat(z[:, :-HORIZON].mean(axis=1, keepdims=True), HORIZON, axis=1),
-        "floor": z[:, -HORIZON:],
+        "persistence": np.repeat(z[:, -horizon - 1 : -horizon], horizon, axis=1),
+        "ctxmean": np.repeat(z[:, :-horizon].mean(axis=1, keepdims=True), horizon, axis=1),
+        "floor": z[:, -horizon:],
     }
 
 
@@ -89,40 +89,45 @@ def pca_basis(frames: np.ndarray) -> np.ndarray:
     return evecs[:, np.argsort(evals)[::-1][:PCA_DIM]]
 
 
-def fit_linear(z: np.ndarray, split: dict) -> tuple[np.ndarray, np.ndarray, dict]:
+def fit_linear(
+    z: np.ndarray, split: dict, horizon: int = HORIZON
+) -> tuple[np.ndarray, np.ndarray, dict]:
     """Candidate A's fit: the PCA basis, the ridge weights (lambda picked on val by
-    pooled L1 at +24) and the fit info."""
+    pooled L1 at the last horizon) and the fit info."""
     basis = pca_basis(z[split["train"]].reshape(-1, z.shape[-1]))
-    inputs, targets = linear_inputs(z, basis), (z @ basis)[:, -HORIZON:].reshape(len(z), -1)
+    inputs = linear_inputs(z, basis, horizon)
+    targets = (z @ basis)[:, -horizon:].reshape(len(z), -1)
     tr, va = split["train"], split["val"]
     gram, cross = inputs[tr].T @ inputs[tr], inputs[tr].T @ targets[tr]
     scores = {}
     for lam in LAMBDAS:
         w = np.linalg.solve(gram + lam * np.eye(len(gram)), cross)
-        last = forecast_linear(z[va], basis, w)[:, -1]
+        last = forecast_linear(z[va], basis, w, horizon)[:, -1]
         scores[float(lam)] = float(np.abs(last - z[va, -1]).mean())
     lam = min(scores, key=scores.get)
     w = np.linalg.solve(gram + lam * np.eye(len(gram)), cross)
     return basis, w, {"lambda": lam, "val_l1_at_24_by_lambda": scores}
 
 
-def linear_inputs(z: np.ndarray, basis: np.ndarray) -> np.ndarray:
+def linear_inputs(z: np.ndarray, basis: np.ndarray, horizon: int = HORIZON) -> np.ndarray:
     """Bias plus the context frames' PCA coefficients, one row per snippet."""
-    coeffs = z[:, :-HORIZON] @ basis
+    coeffs = z[:, :-horizon] @ basis
     return np.c_[np.ones(len(z)), coeffs.reshape(len(z), -1)]
 
 
-def forecast_linear(z: np.ndarray, basis: np.ndarray, w: np.ndarray) -> np.ndarray:
-    """Candidate A's z-scored ``(W, 24, D)`` forecast of snippets ``(W, ctx + 24, D)``
-    (only the context is read)."""
-    return (linear_inputs(z, basis) @ w).reshape(len(z), HORIZON, -1) @ basis.T
+def forecast_linear(
+    z: np.ndarray, basis: np.ndarray, w: np.ndarray, horizon: int = HORIZON
+) -> np.ndarray:
+    """Candidate A's z-scored ``(W, horizon, D)`` forecast of snippets
+    ``(W, ctx + horizon, D)`` (only the context is read)."""
+    return (linear_inputs(z, basis, horizon) @ w).reshape(len(z), horizon, -1) @ basis.T
 
 
-def linear_candidate(z: np.ndarray, split: dict) -> tuple[np.ndarray, dict]:
+def linear_candidate(z: np.ndarray, split: dict, horizon: int = HORIZON) -> tuple[np.ndarray, dict]:
     """Candidate A: ridge from the context's PCA coefficients to every horizon's.
-    Returns z-scored ``(W, 24, D)`` forecasts and the fit info."""
-    basis, w, info = fit_linear(z, split)
-    return forecast_linear(z, basis, w), info
+    Returns z-scored ``(W, horizon, D)`` forecasts and the fit info."""
+    basis, w, info = fit_linear(z, split, horizon)
+    return forecast_linear(z, basis, w, horizon), info
 
 
 def label_references(readings: np.ndarray, truth: np.ndarray, train) -> dict:

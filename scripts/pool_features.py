@@ -76,9 +76,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--features", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--from-latent", type=int, default=0, help="Step 16: last window, latents N..")
     args = ap.parse_args()
 
-    cache, out = WindowCache(args.features), args.out
+    cache, out = WindowCache(args.features, args.from_latent), args.out
     pooled = pool_cache(cache)
     out.parent.mkdir(parents=True, exist_ok=True)
     np.savez(out, **pooled, meta=json.dumps(cache.meta))
