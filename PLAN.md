@@ -796,6 +796,43 @@ Probes and predictors are retrained on these frames for every cache, so no compa
 
 ---
 
+## Step 17 — Forecasting on adapted (LoRA) features (drafted 2026-12-08, not run)
+
+**Question.** The LoRA-adapted encoder reads the present much better than the frozen one (Step 15, `experiments/encoder-compare/`, 100 % data: count R² 0.843 vs 0.726, mean-radius reading sd 0.62 vs 0.93 px), but no forecaster has ever run on its features. Step 16 showed that the position-free (pooled) forecast is the part that responds to a better context, while token forecasts are capped by particles leaving their token. **Does better reading buy better forecasts, and where?**
+
+**Deviation, documented.** Step 15 fixed in advance that the pooled forecaster is rerun on the adapted encoder only if its reading sd falls to ≤ 0.6 px; it read 0.621, so the rerun was not triggered. This step runs it anyway, as a new question motivated by Step 16, with its own rules fixed below. The Step 15 rule and its outcome stay reported as they were.
+
+**Caveat, stated up front.** `lora-100` was trained on the probe losses, i.e. with simulator labels. The forecasters stay label-free, but the encoder is not, so this measures *what better reading is worth to forecasting* (an upper bound for a label-free adaptation), not a self-supervised result. The label-free version is Step 8 / Step 15's L-ssl.
+
+**Encoder.** `experiments/encoder-compare/lora-100/reader.pt` (LoRA r 16 on q/k/v/proj, PC only), per-frame encoding (each 2-frame tubelet alone, as it was trained), same crop and alignment as Step 6. Control: the frozen per-frame cache, same clips, split and frames.
+
+**Part C: pooled (primary).** Pool the LoRA cache (token mean, `pool_features.py`), fit its own P1 readout (`pooled_gate1.py`), run candidate A (`pooled_forecast.py`, context 8 → +24) exactly as for the frozen cache (`experiments/pooled-forecast/`).
+- **C-rule:** "better reading buys better growth forecasts" iff mean-radius MAE at +24 of candidate A, frozen − LoRA, has a paired clip-bootstrap CI above 0 on diffusion **and** reaction.
+- **Reported:** exponents over +1 … +24 against truth and against the frozen run (0.208 / 0.269 / 0.008); reading error of the floor; Gate 2′ verdict.
+
+**Part D: tokens (secondary).** Gate-1 probes and predictor-v1 retrained on the LoRA cache, `eval_forecasts.py`, compared with the per-frame run by the Step 16 B-rule machinery (`causal_long_forecast.py` generalised to any two runs): F1 at +1 over context mean and over persistence, size at +5.
+
+**Side check (Mac, existing data).** Step 16's pooled gain was most likely history length. `longer_context.py` already forecasts the per-frame pooled state from contexts 8–24: check whether its +10 mean-radius error at context 16–24 matches causal-64's (0.66 / 1.30 px on frames 39–48). Report only; no rule.
+
+**Predictions (fixed before any number).**
+1. *(assistant)* C-rule passes on both processes, by roughly the reading-noise drop (~0.2–0.4 px at +24); exponents move toward truth but stay outside ±0.1.
+2. *(assistant)* Part D: token F1 at +1 over persistence unchanged within ±0.03; the structural cap holds.
+3. *(Nikola)* …
+
+**Steps**
+- [ ] **C0 (Mac).** `extract_features.py --lora <reader.pt>`: per-frame encode with the LoRA weights loaded into `LoraVJEPA`. Tests: (i) the loaded encoder's tokens equal `train_encoder_compare.Reader.encoder`'s on one clip (cos 1.000); (ii) with LoRA zeroed it equals the frozen per-frame cache. Smoke on `smoke_v3`.
+- [ ] **C1 (PC).** Copy nothing: `reader.pt` is already on the PC. Extract `data/features/dynamics-v1-lora100` (both GPUs, one shard each; about the per-frame extraction's time; ~68 GB, so `df -h` first and delete the leaky whole-window cache, which nothing reads after Step 16). Audit as Step 6.
+- [ ] **C2 (PC, CPU).** `pool_features.py` → pooled file (~1.6 GB) to the Mac.
+- [ ] **C3 (Mac).** P1 readout + candidate A + C-rule report; side check.
+- [ ] **D1 (PC).** Gate-1 probes and predictor-v1 on the LoRA cache, `eval_forecasts.py` (~5 h + ~4 h).
+- [ ] **C4 (Mac).** `experiments/lora-forecast/README.md`, every rule and prediction marked; thesis: a paragraph in the encoder section and the summary table.
+
+**What each outcome means for the thesis.**
+- **C passes:** the frozen encoder's reading noise is a real cost to growth forecasting; label-free adaptation (Step 8) becomes the most valuable next experiment.
+- **C fails:** the pooled forecast is limited by the context's information, not the encoder's reading; the frozen encoder is sufficient for the position-free result.
+
+---
+
 ## Decision gates recap
 
 - **Gate 1 (after Step 7):** frozen V-JEPA 2 features probe-able on LPTEM? → decides whether LoRA is the main path or a single comparison run. Whole-window cache: PASS (2026-09-30), invalidated for forecasting by the look-ahead. Per-frame cache: FAIL on count only (2026-10-02) → Step 8 order: per-frame Gate 2 first, V-JEPA 2.1 as encoder candidate, LoRA later (documented deviation).
