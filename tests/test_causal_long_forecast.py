@@ -33,6 +33,8 @@ def test_b_rule_needs_a_gain_over_ctxmean_and_over_per_frame():
     rng = np.random.default_rng(0)
     better = report({"causal64": run(8, rng), "perframe": run(6, rng)})
     assert better["b_rule_pass"]
-    assert np.isclose(better["b_rule"]["diffusion"]["gain_causal64"]["value"], 0.3, atol=0.02)
+    assert np.isclose(better["b_rule"]["diffusion"]["gain"]["causal64"]["value"], 0.3, atol=0.02)
     same = report({"causal64": run(6, rng), "perframe": run(6, rng)})
     assert not same["b_rule_pass"]  # beats the context mean, but no more than per-frame
+    # persistence finds 0 of 10, so the gain over it is the model's whole F1 (~0.8)
+    assert np.isclose(better["over_persistence"]["reaction"]["gain"]["causal64"]["value"], 0.8, atol=0.05)

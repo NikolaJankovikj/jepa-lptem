@@ -1,6 +1,6 @@
 # Forecasting on adapted (LoRA) features (PLAN Step 17)
 
-**Dates:** 2026-12-08 → · **Scripts:** `extract_features.py --per-frame --lora`, `pool_features.py`, `lora_forecast_pooled.py` (Part C) · **Data:** dynamics-v1, per-frame encoding, test physics stratum, Gate-1 per-frame split (identical to the split `lora-100` was trained on: no test clip was seen in adaptation) · **Encoder:** `experiments/encoder-compare/lora-100/reader.pt` merged into V-JEPA 2.
+**Dates:** 2026-12-08 → 2026-12-09 · **Scripts:** `extract_features.py --per-frame --lora`, `pool_features.py`, `lora_forecast_pooled.py` (Part C), `train_probes.py` + `train_predictor.py` + `eval_forecasts.py` + `causal_long_forecast.py --names lora100 perframe` (Part D) · **Data:** dynamics-v1, per-frame encoding, test physics stratum, Gate-1 per-frame split (identical to the split `lora-100` was trained on: no test clip was seen in adaptation) · **Encoder:** `experiments/encoder-compare/lora-100/reader.pt` merged into V-JEPA 2.
 
 ## Question
 
@@ -44,16 +44,40 @@ Mean-radius MAE (px):
   - The linear λ is 10⁴ for both caches, the top of the grid, as in the original run.
   - There is only one LoRA seed.
 
-## Part D: tokens
+## Part D: tokens (`forecast.json`, `forecast-*/metrics.json`, `../gate1-lora100/metrics.json`)
 
-Pending (D1 on the PC).
+The audit is clean: 4000 windows, finite, aligned, spatial AUC 0.993 against a 0.575 control. Gate-1 probes and predictor-v1 were retrained on the LoRA cache with the defaults. The control is the existing per-frame predictor and probes, re-scored, on the same 400 test windows. Test physics stratum.
+
+**Reading (token probes):** count R² 0.838 against 0.726 per-frame, mean radius 0.941 against 0.902, area 0.974 against 0.928, detection precision / recall 0.93 / 0.86 against 0.87 / 0.80. This matches Step 15.
+
+**Detection F1 at +1, model − baseline:**
+
+| | vs context mean, LoRA | per-frame | LoRA − per-frame | vs persistence, LoRA | per-frame | LoRA − per-frame |
+|---|---|---|---|---|---|---|
+| diffusion (31 clips) | +0.318 | +0.285 | **+0.033 [+0.005, +0.064]** | +0.065 | +0.032 | **+0.033 [+0.009, +0.054]** |
+| reaction (32 clips) | +0.319 | +0.277 | **+0.042 [+0.013, +0.071]** | +0.049 | +0.036 | +0.013 [−0.021, +0.043] |
+
+- **The Step 16 B-rule machinery (candidate beats its context mean and beats the control's gain) → PASS** on both processes.
+- **The structural cap still holds.** Over persistence the forecaster gains only 0.05–0.07 F1 at +1, even with better reading.
+- **Size (W2 of the size distribution, px):**
+
+  | | +5, model / persistence / floor (LoRA) | +5, model / persistence (per-frame) | +10, model / persistence (LoRA) |
+  |---|---|---|---|
+  | diffusion | 1.47 / 1.38 / 1.08 | 3.41 / 1.94 | 2.23 / 1.85 |
+  | reaction | 2.20 / 1.48 / 1.12 | 3.72 / 2.07 | 3.28 / 2.23 |
+
+  LoRA roughly halves every size distance, but the model is still worse than persistence on every process at +5. **Gate 2 still FAILS.**
+- **Token-forecast exponents:** 0.025 / −0.168, against −0.831 / −1.246 per-frame. These are far less wrong, but nowhere near the truth.
+- Over the context mean at +1, the drift split shows no difference between slow and fast drift.
 
 ## Predictions (fixed before any number)
 
 1. *(assistant)* "C-rule passes on both processes, by roughly the reading-noise drop (~0.2–0.4 px at +24); exponents move toward truth but stay outside ±0.1." **Right on the rule, the size and the mechanism. Half wrong on exponents:** diffusion came inside ±0.1, reaction did not.
-2. *(assistant)* Part D: token F1 at +1 over persistence unchanged within ±0.03. Pending.
+2. *(assistant)* Part D: token F1 at +1 over persistence unchanged within ±0.03. **Right on reaction (+0.013), just wrong on diffusion (+0.033 [+0.009, +0.054]).** The cap holds; the edge over it moves by a few hundredths.
 3. *(Nikola)* Not recorded before the result.
 
-## Conclusion (Part C)
+## Conclusion
 
 The frozen encoder's reading noise is a real cost to growth forecasting. Lowering it with an adapted encoder lowers the +24 mean-radius error by 16 % (both processes), and the gain is the same size as the drop in reading error. The exponents rise toward the truth by about as much as the ceiling analysis predicted for less noise. Because this adaptation used labels, the next most valuable experiment is a label-free adaptation (Step 8 / L-ssl), which would show how much of this gain survives without labels.
+
+The token forecasts improve too (Part D), but only within the structural cap: better reading lifts F1 a few hundredths above the control and halves the size distances, but a deterministic token forecast still loses to persistence on size. Better reading pays off in the position-free forecast, where the reading noise was the limit, and barely at the token level, where particles leaving their token are the limit.
