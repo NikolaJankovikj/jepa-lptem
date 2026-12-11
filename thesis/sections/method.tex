@@ -202,7 +202,10 @@ stride 16 trained from scratch, which outputs the same $16 \times 16$ token grid
 (\textsf{C}). \textsf{L} and \textsf{C} are trained end to end and keep the checkpoint
 with the lowest validation loss. Each encoder is trained on 100, 30 and 10\,\% of the
 training clips, as nested subsets identical across encoders, with the number of epochs
-scaled by the inverse fraction so that every run sees the same number of samples.
+scaled by the inverse fraction so that every run sees the same number of samples. To test
+whether better reading changes the forecasts, the adapters of the 100\,\% \textsf{L} run
+are merged into the encoder's weights, every clip is re-encoded frame by frame, and the
+probes, readout and forecasters are retrained on these features as on the frozen ones.
 
 \subsection{Evaluation Protocol}
 \label{sec:protocol}

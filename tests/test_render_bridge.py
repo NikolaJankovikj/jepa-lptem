@@ -243,3 +243,21 @@ def test_mtf_ringing_stays_negative():
     img = render_frame(gold, mtf=mtf, add_noise=False, beam_flux=100.0)
     flat = render_frame(np.zeros((32, 32)), mtf=mtf, add_noise=False, beam_flux=100.0)
     assert (img - flat).min() < 0, "no negative excursion -- abs() folded the ringing"
+
+
+def test_thicker_liquid_renders_exactly_as_a_lower_dose():
+    # The thesis answers RQ3's thickness half by this equivalence: wherever the gold
+    # is thinner than the liquid, extra water multiplies every pixel's mean count by
+    # exp(-dt / IMFP_WATER) and changes nothing else, so (flux F, 150 + dt nm),
+    # normalized to its own background, is the frame at flux F exp(-dt / 185).
+    from jepa_lptem.sim.render_bridge import IMFP_WATER, THICKNESS_WATER
+
+    gold, flux, extra = _disk_gold(10), 40.0, 200.0
+    thick = render_frame(gold, beam_flux=flux, thickness_water=THICKNESS_WATER + extra,
+                         rng=np.random.default_rng(0))
+    dim_flux = flux * np.exp(-extra / IMFP_WATER)
+    dim = render_frame(gold, beam_flux=dim_flux, rng=np.random.default_rng(0))
+    assert np.array_equal(
+        to_uint8(thick, beam_flux=flux, thickness_water=THICKNESS_WATER + extra),
+        to_uint8(dim, beam_flux=dim_flux),
+    )

@@ -71,7 +71,9 @@ ceiling of what the context reveals as the context grows, and neither a transfor
 a mixture of predictors gets closer. The exponent bar was unreachable from eight noisy
 frames by any forecaster. More context frames, or a less noisy reading of each, is the
 only way to more accurate growth laws; within our dose range, more frames help more than
-brighter ones (Section~\ref{sec:res-rq3}).
+brighter ones (Section~\ref{sec:res-rq3}). A less noisy reading does help as predicted:
+on the adapted encoder's features the same linear forecaster's exponents rise toward
+the truth, and diffusion's reaches the bar (Section~\ref{sec:res-encoder}).
 
 \subsection{What a Forecaster's Surprise Is Worth}
 
@@ -109,7 +111,7 @@ adaptation recovers it, and is most valuable with few labels: with 10\,\% of the
 clips it matches the frozen encoder trained on all of them. When labelled clips are scarce, adapting a pretrained video encoder is therefore the better
 choice than either freezing it or training a small network from scratch. The better
 reading also carries into forecasting: the position-free forecast on adapted features
-is about 16\,\% more accurate at $+24$, by exactly the drop in reading error, and its
+is about 16\,\% more accurate at $+24$, by about as much as its reading error falls, and its
 exponents move toward the truth. The adaptation used labels, so a label-free adaptation
 is the natural next step to see how much of that gain survives without them.
 
@@ -119,8 +121,10 @@ is the natural next step to see how much of that gain survives without them.
 \begin{itemize}
   \item \emph{Simulation only.} All positive results are on synthetic video, and they
     do not transfer to published real movies.
-  \item \emph{Thickness.} The mean liquid thickness is fixed at 150\,nm, so the
-    thickness half of RQ3 is not answered.
+  \item \emph{Thickness.} The mean liquid thickness is fixed at 150\,nm. RQ3's thickness
+    half rests on an exact equivalence to dose in our image model
+    (Section~\ref{sec:res-rq3}), which leaves out chromatic blur and beam broadening
+    in thick liquid, so it is a lower bound.
   \item \emph{Three criteria could not be passed by construction.} Gate~2's size rule
     (even the true future beats persistence by only 3--6\,\%), Gate~2$'$'s exponent bar
     (Section~\ref{sec:res-rq1}) and the first pixel baseline for RQ2, which could not
@@ -137,12 +141,18 @@ is the natural next step to see how much of that gain survives without them.
   \item \emph{Different training protocols in the encoder comparison.} The frozen
     encoder's probes train for a fixed schedule, while the adapted encoder and the CNN
     keep their best validation checkpoint.
+  \item \emph{The adapted encoder used labels.} LoRA was trained on the probes' supervised
+    losses, so its forecasting gain is an upper bound for a label-free adaptation, not a
+    self-supervised result.
 \end{itemize}
 
 \subsection{Future Work}
 \label{sec:future}
 
 \begin{itemize}
+  \item \emph{Label-free adaptation}: adapting the encoder with a self-supervised
+    objective on LPTEM video, to see how much of the 16\,\% gain in growth forecasting
+    survives without labels.
   \item \emph{Closing the sim-to-real gap}: wider randomisation of the simulator's
     appearance, guided by the feature-space containment check, or self-supervised LoRA
     adaptation on real video.
@@ -152,7 +162,9 @@ is the natural next step to see how much of that gain survives without them.
     pixel space, against a stochastic video model.
   \item \emph{Learning the invariance}: training the encoder or a projection so that its
     state is forecastable, rather than choosing the frame mean by hand.
-  \item \emph{Thickness and denser assemblies}: clips that vary the liquid thickness, and
+  \item \emph{Thickness and denser assemblies}: clips rendered behind thicker liquid
+    with a thickness-dependent blur, to measure the resolution cost the dose
+    equivalence leaves out, and
     the dense assemblies where local fields, not only the frame mean, become
     predictable.
 \end{itemize}

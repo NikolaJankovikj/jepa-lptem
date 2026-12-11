@@ -243,10 +243,27 @@ recovery more than brighter frames.
   \label{fig:dose}
 \end{figure}
 
+\paragraph{Liquid thickness as an equivalent dose.}
+The mean liquid thickness is fixed at 150\,nm in the dataset, but in our image model it
+need not be varied separately. Where the gold path is shorter than the liquid, extra
+water of thickness $\Delta t$ multiplies the expected electron count of every pixel,
+particle and background alike, by $e^{-\Delta t/\lambda_{\mathrm{water}}}$
+($\lambda_{\mathrm{water}} = 185$\,nm) and changes nothing else. Shot noise, blur and read
+noise act on the counts, so a frame at dose $F$ behind $150 + \Delta t$\,nm of liquid,
+normalised to its own background, is the frame at dose
+$F e^{-\Delta t/185\,\mathrm{nm}}$ behind 150\,nm. A test renders both and checks that
+they are identical pixel for pixel. Our 6--75\,e/px dose range therefore also spans
+$185 \ln 12.5 \approx 470$\,nm of liquid. The step between the two dose halves (median
+12.3 vs 39.3\,e/px) equals about 215\,nm of extra liquid at a fixed dose, and so costs the
+same 0.3--0.6\,px at every horizon. Doubling the dose buys back 128\,nm. The equivalence
+leaves out what thick liquid does beyond attenuation: chromatic blur and beam broadening,
+which lower resolution in thick cells, and particles thicker than the liquid layer. So
+it is a lower bound on the cost of thickness, not a measurement of it.
+
 \noindent\textbf{Answer to RQ3:} forecast quality degrades strongly with horizon and mildly
-with dose, by a roughly constant offset that enters through the readout. The thickness
-half of the question is not answered: the mean liquid thickness is fixed at 150\,nm in
-the dataset.
+with dose, by a roughly constant offset that enters through the readout. In our image
+model thickness acts only as a lower dose: about 215\,nm of extra liquid costs what
+the low-dose half costs. Resolution loss in thick liquid is not modelled.
 
 \subsection{RQ2: Does Prediction Error Anticipate Coalescence?}
 \label{sec:res-rq2}
@@ -401,9 +418,9 @@ below. LoRA reads 0.621 $[0.571, 0.674]$\,px, so that rule did not trigger the r
 We ran it anyway, as a new question with its own criterion fixed beforehand: the adapted
 encoder improves growth forecasting if the linear forecaster's mean-radius error at
 $+24$, frozen minus adapted, has a paired interval above 0 on diffusion and on reaction.
-The adapted encoder extracted the per-frame features of every clip, and the readout and
-forecaster were refit on them exactly as for the frozen encoder, on the same split, which
-the adaptation had also used. It passes: the error falls by $0.25$ $[0.04, 0.46]$\,px on
+We encoded every clip frame by frame with the adapted encoder and refit the readout and
+the forecaster on these features exactly as for the frozen encoder, on the same split,
+which the adaptation had also used. It passes: the error falls by $0.25$ $[0.04, 0.46]$\,px on
 diffusion and $0.35$ $[0.11, 0.60]$\,px on reaction (from 1.59 and 2.22\,px, about
 16\,\%), the same amount by which the error of reading the true future falls ($0.24$ and
 $0.32$\,px). The exponents rise from 0.208 / 0.269 to 0.270 / 0.319, with static clips
@@ -416,7 +433,7 @@ adaptation could give.
 The token-level forecaster, retrained on the adapted features, improves only within its
 structural cap. Its detection F1 at $+1$ beats the frozen-feature forecaster's by
 $0.033$ $[0.005, 0.064]$ on diffusion and $0.042$ $[0.013, 0.071]$ on reaction over the
-context mean. Over persistence, though, it still gains only 0.05--0.07. Its size
+context mean. Over persistence, though, its F1 gain is still only 0.05--0.07. Its size
 distances halve, but at $+5$ it is still worse than persistence on every process, so
 Gate~2 still fails. Better reading pays where reading noise was the limit, in the
 position-free forecast, and barely where particles leaving their token are the limit.
@@ -485,7 +502,8 @@ about its cause, and the one that causal-64 would read count better was wrong.
 
 Table~\ref{tab:summary} collects the answers. Read together, the results separate what a
 frozen video model can and cannot do on this instrument. It reads the present well, size
-and diffusion close to their ceilings, and an adapted encoder reads it better still. What
+and diffusion close to their ceilings, and an adapted encoder reads it better still, which
+makes its growth forecasts more accurate. What
 it cannot do is forecast where particles go: the motion is random at the scale of a token,
 so a deterministic forecast of the tokens erases the particles (and so does a
 squared-error forecast of the pixels), and the token forecaster's prediction error marks
@@ -514,7 +532,8 @@ the real movies we could obtain.
         detect them as well. \\ \addlinespace
     RQ3: how does quality degrade with horizon and SNR?
       & Strongly with horizon, mildly with dose (0.3--0.6\,px at every horizon, through
-        the readout). Context length matters more than dose for exponents. \\ \addlinespace
+        the readout). Context length matters more than dose for exponents. Thickness
+        acts as dose: $+215$\,nm of liquid costs the same, a lower bound. \\ \addlinespace
     Real data
       & No transfer: real movies lie outside the simulated feature distribution, and the
         forecaster loses to the context mean on every movie. \\ \addlinespace

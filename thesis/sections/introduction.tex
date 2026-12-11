@@ -50,7 +50,8 @@ physics or one that did not, is a result.
   \item Evidence that a frozen V-JEPA~2 encoder reads particle size, area and diffusion
     from single frames at $R^2 \approx 0.9$ and at the MSD of a perfect detector, and that
     adapting it with LoRA reads them markedly better, most of all with few labels, and
-    makes the position-free growth forecast more accurate by the same margin
+    that its lower reading noise makes the position-free growth forecast about 16\,\%
+    more accurate
     (Sections~\ref{sec:res-gate1} and~\ref{sec:res-encoder}).
   \item A structural explanation, measured on ground truth, of why deterministic
     token-level latent forecasts cannot decode to correct physics on this instrument:
@@ -60,8 +61,8 @@ physics or one that did not, is a result.
     context, and a comparison with a pixel-space ConvLSTM, which fails the same way as
     the token-level forecaster (Section~\ref{sec:res-rq1}).
   \item Answers to RQ2 and RQ3: prediction error detects merges but does not anticipate
-    them, and forecast quality degrades strongly with horizon and mildly with dose
-    (Sections~\ref{sec:res-rq2} and~\ref{sec:res-rq3}).
+    them, and forecast quality degrades strongly with horizon and mildly with dose,
+    and liquid thickness acts as an equivalent dose (Sections~\ref{sec:res-rq2} and~\ref{sec:res-rq3}).
   \item A negative transfer result on published real LPTEM movies, together with three
     pitfalls that apply beyond this work: the look-ahead leak of video encoders into
     latent forecasters, which a long window restricted to the past does not make up for
